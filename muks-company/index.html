@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Employee Payroll</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #f5f5f5; padding: 20px; line-height: 1.6;
+        }
+        .container { max-width: 800px; margin: 0 auto; }
+        .card { 
+            background: white; 
+            border-radius: 12px; 
+            padding: 24px; 
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        .input-group { 
+            margin-bottom: 16px; 
+        }
+        input { 
+            width: 100%; padding: 12px; 
+            border: 1px solid #ddd; 
+            border-radius: 8px; 
+            font-size: 16px;
+        }
+        button { 
+            background: #3b82f6; 
+            color: white; 
+            padding: 12px 24px; 
+            border: none; 
+            border-radius: 8px; 
+            font-size: 16px; 
+            cursor: pointer;
+            width: 100%;
+        }
+        button:hover { background: #2563eb; }
+        button:disabled { background: #9ca3af; cursor: not-allowed; }
+        .loading { text-align: center; padding: 40px; }
+        .error { background: #fee; color: #dc2626; padding: 12px; border-radius: 8px; margin: 12px 0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #eee; }
+        th { background: #f8fafc; font-weight: 600; }
+        .net-pay { font-weight: bold; color: #059669; }
+        .status { padding: 4px 12px; border-radius: 20px; font-size: 14px; font-weight: 500; }
+        .paid { background: #d1fae5; color: #065f46; }
+        .pending { background: #fef3c7; color: #92400e; }
+        @media (max-width: 600px) {
+            .container { padding: 0 10px; }
+            table { font-size: 14px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <h1 style="margin-bottom: 24px; color: #1f2937;">Employee Payroll</h1>
+            
+            <div class="input-group">
+                <label style="display: block; margin-bottom: 8px; font-weight: 600;">Employee ID</label>
+                <input id="employeeId" placeholder="Enter employee ID (e.g. emp-123)" />
+            </div>
+            
+            <div class="input-group">
+                <!-- <label style="display: block; margin-bottom: 8px; font-weight: 600;">API Endpoint</label> -->
+                <input id="apiUrl" placeholder="https://api/v1/payroll/view/" value="http://localhost:3000/api/v1/payroll/view/" hidden />
+            </div>
+            
+            <button id="fetchBtn">Get Payroll</button>
+            <div id="loading" class="loading" style="display: none;">
+                Loading...
+            </div>
+            <div id="error" style="display: none;"></div>
+        </div>
+
+        <div id="results" style="display: none;">
+            <div class="card">
+                <h2 style="margin-bottom: 20px;">Payroll Records</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Period</th>
+                            <th>Basic</th>
+                            <th>Deductions</th>
+                            <th>Net Pay</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody"></tbody>
+                </table>
+                <div style="margin-top: 20px; padding: 16px; background: #f0f9ff; border-radius: 8px;">
+                    <strong>Total Net Pay: <span id="totalPay" style="color: #059669;">R 0.00</span></strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const employeeIdInput = document.getElementById('employeeId');
+        const apiUrlInput = document.getElementById('apiUrl');
+        const fetchBtn = document.getElementById('fetchBtn');
+        const loading = document.getElementById('loading');
+        const errorDiv = document.getElementById('error');
+        const results = document.getElementById('results');
+        const tableBody = document.getElementById('tableBody');
+        const totalPay = document.getElementById('totalPay');
+
+        fetchBtn.addEventListener('click', fetchPayroll);
+        employeeIdInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') fetchPayroll();
+        });
+
+        async function fetchPayroll() {
+            const empId = employeeIdInput.value.trim();
+            const url = apiUrlInput.value.trim();
+
+            if (!empId) {
+                showError('Please enter Employee ID');
+                return;
+            }
+            if (!url) {
+                showError('Please enter API URL');
+                return;
+            }
+
+            const endpoint = `${url.replace(/\/$/, '')}/${empId}`;
+            console.log(`Fetching payroll from: ${endpoint}`);
+            
+            showLoading(true);
+            hideError();
+            results.style.display = 'none';
+
+            try {
+                token = localStorage.getItem('token'); // Assuming token is stored in localStorage after login
+                const response = await fetch(endpoint, {
+                    method: 'GET',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer valid-token`
+                    },
+                });
+                if (!response.ok) throw new Error(`Error ${response.status}`);
+                
+                const data = await response.json();
+                displayPayroll(data);
+            } catch (error) {
+                showError(`Failed to fetch: ${error.message}`);
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        function displayPayroll(data) {
+            const payrolls = data.data || data || [];
+            
+            if (!payrolls.length) {
+                showError('No payroll data found');
+                return;
+            }
+
+            tableBody.innerHTML = '';
+            let total = 0;
+
+            payrolls.forEach(payroll => {
+                const netPay = parseFloat(payroll.net_pay || payroll.net_salary || 0);
+                total += netPay;
+
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${formatDate(payroll.pay_period || payroll.date)}</td>
+                    <td>R ${formatMoney(payroll.basic_salary || 0)}</td>
+                    <td>R ${formatMoney(payroll.deductions || 0)}</td>
+                    <td class="net-pay">R ${formatMoney(netPay)}</td>
+                    <td>
+                        <span class="status ${payroll.status === 'paid' ? 'paid' : 'pending'}">
+                            ${payroll.status?.toUpperCase() || 'PENDING'}
+                        </span>
+                    </td>
+                `;
+                tableBody.appendChild(row);
+            });
+
+            totalPay.textContent = `R ${formatMoney(total)}`;
+            results.style.display = 'block';
+        }
+
+        function formatMoney(amount) {
+            return new Intl.NumberFormat('en-ZA', { 
+                minimumFractionDigits: 2, 
+                maximumFractionDigits: 2 
+            }).format(amount);
+        }
+
+        function formatDate(dateStr) {
+            return new Date(dateStr).toLocaleDateString('en-ZA');
+        }
+
+        function showLoading(show) {
+            loading.style.display = show ? 'block' : 'none';
+            fetchBtn.disabled = show;
+            fetchBtn.textContent = show ? 'Loading...' : 'Get Payroll';
+        }
+
+        function showError(message) {
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+        }
+
+        function hideError() {
+            errorDiv.style.display = 'none';
+        }
+    </script>
+</body>
+</html>
